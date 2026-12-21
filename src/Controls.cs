@@ -1,14 +1,40 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace MemoAlarm
 {
+    // 글꼴: Pretendard 가 있으면 사용, 없으면 맑은 고딕
+    public static class UI
+    {
+        static string regular, bold;
+
+        static void Pick()
+        {
+            if (regular != null) return;
+            var names = new InstalledFontCollection().Families.Select(f => f.Name).ToList();
+            if (names.Contains("Pretendard")) { regular = "Pretendard"; bold = names.Contains("Pretendard SemiBold") ? "Pretendard SemiBold" : "Pretendard"; }
+            else { regular = "맑은 고딕"; bold = "맑은 고딕"; }
+        }
+
+        public static Font Font(float size, bool strong)
+        {
+            Pick();
+            string fam = strong ? bold : regular;
+            FontStyle st = strong && fam == regular ? FontStyle.Bold : FontStyle.Regular;
+            return new Font(fam, size, st);
+        }
+
+        public static Font Font(float size) { return Font(size, false); }
+    }
+
     public static class Icons
     {
-        // 노란 메모지 + 빨간 알람 점
+        // 앱 아이콘: 보라→하늘 그라데이션 메모지 + 흰 줄 + 반짝이
         public static Bitmap App(int s)
         {
             var b = new Bitmap(s, s);
@@ -17,29 +43,47 @@ namespace MemoAlarm
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.Clear(Color.Transparent);
                 float u = s / 32f;
-                using (var p = Round(new RectangleF(1 * u, 3 * u, 28 * u, 28 * u), 5 * u))
-                using (var br = new SolidBrush(Palette.Brand)) g.FillPath(br, p);
-                using (var pen = new Pen(Palette.Ink, Math.Max(1.4f, 2.6f * u)))
+                var r = new RectangleF(1 * u, 1 * u, 30 * u, 30 * u);
+                using (var p = Round(r, 8 * u))
+                using (var br = new LinearGradientBrush(r, Color.FromArgb(0x8E, 0x7C, 0xFF), Color.FromArgb(0x6A, 0xA8, 0xFF), 45f))
+                    g.FillPath(br, p);
+                using (var pen = new Pen(Color.White, Math.Max(1.4f, 2.6f * u)))
                 {
-                    g.DrawLine(pen, 7 * u, 13 * u, 22 * u, 13 * u);
-                    g.DrawLine(pen, 7 * u, 19 * u, 22 * u, 19 * u);
-                    if (s >= 24) g.DrawLine(pen, 7 * u, 25 * u, 16 * u, 25 * u);
+                    pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round;
+                    g.DrawLine(pen, 8 * u, 13 * u, 18 * u, 13 * u);
+                    g.DrawLine(pen, 8 * u, 19 * u, 22 * u, 19 * u);
+                    if (s >= 24) g.DrawLine(pen, 8 * u, 25 * u, 15 * u, 25 * u);
                 }
-                using (var br = new SolidBrush(Palette.Accent)) g.FillEllipse(br, 20 * u, 0, 12 * u, 12 * u);
+                Sparkle(g, 23.5f * u, 9 * u, 5.5f * u, Color.White);
             }
             return b;
         }
 
         public static Icon AppIcon(int s) { return Icon.FromHandle(App(s).GetHicon()); }
 
-        public static Bitmap Swatch(Color c)
+        // 네 갈래 반짝이 ✦
+        public static void Sparkle(Graphics g, float cx, float cy, float r, Color c)
         {
-            var b = new Bitmap(14, 14);
+            float k = r * 0.28f;
+            using (var p = new GraphicsPath())
+            {
+                p.AddBezier(cx, cy - r, cx + k * 0.3f, cy - k, cx + k, cy - k * 0.3f, cx + r, cy);
+                p.AddBezier(cx + r, cy, cx + k, cy + k * 0.3f, cx + k * 0.3f, cy + k, cx, cy + r);
+                p.AddBezier(cx, cy + r, cx - k * 0.3f, cy + k, cx - k, cy + k * 0.3f, cx - r, cy);
+                p.AddBezier(cx - r, cy, cx - k, cy - k * 0.3f, cx - k * 0.3f, cy - k, cx, cy - r);
+                using (var br = new SolidBrush(c)) g.FillPath(br, p);
+            }
+        }
+
+        public static Bitmap Swatch(string key)
+        {
+            var b = new Bitmap(16, 16);
             using (var g = Graphics.FromImage(b))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                using (var br = new SolidBrush(c)) g.FillEllipse(br, 1, 1, 12, 12);
-                using (var pen = new Pen(Color.FromArgb(90, 0, 0, 0))) g.DrawEllipse(pen, 1, 1, 12, 12);
+                var r = new Rectangle(1, 1, 13, 13);
+                using (var br = new LinearGradientBrush(r, Palette.HeadStart(key), Palette.HeadEnd(key), 45f)) g.FillEllipse(br, r);
+                using (var pen = new Pen(Palette.LineStrong)) g.DrawEllipse(pen, r);
             }
             return b;
         }
@@ -47,7 +91,7 @@ namespace MemoAlarm
         public static GraphicsPath Round(RectangleF r, float rad)
         {
             var p = new GraphicsPath();
-            float d = rad * 2;
+            float d = Math.Min(rad * 2, Math.Min(r.Width, r.Height));
             p.AddArc(r.X, r.Y, d, d, 180, 90);
             p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
             p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
@@ -55,11 +99,23 @@ namespace MemoAlarm
             p.CloseFigure();
             return p;
         }
+
+        // 알약 모양 라벨
+        public static void Pill(Graphics g, Rectangle r, string text, Font f, Color fill, Color fg, Color border)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var p = Round(new RectangleF(r.X, r.Y, r.Width - 1, r.Height - 1), r.Height / 2f))
+            {
+                using (var br = new SolidBrush(fill)) g.FillPath(br, p);
+                if (border.A > 0) using (var pen = new Pen(border)) g.DrawPath(pen, p);
+            }
+            TextRenderer.DrawText(g, text, f, r, fg,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
     }
 
     public static class Native
     {
-        [DllImport("user32.dll")] public static extern bool ReleaseCapture();
         [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
         [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, uint mod, uint vk);
@@ -76,18 +132,135 @@ namespace MemoAlarm
             FlashWindowEx(ref f);
         }
 
-        public static void DragWindow(Form f)
-        {
-            ReleaseCapture();
-            SendMessage(f.Handle, 0xA1, (IntPtr)2, IntPtr.Zero); // WM_NCLBUTTONDOWN, HTCAPTION
-        }
-
         public static void Cue(TextBox t, string text) { SendMessage(t.Handle, 0x1501, (IntPtr)1, text); }
 
         public static Point Pt(IntPtr lp)
         {
             long v = lp.ToInt64();
             return new Point((short)(v & 0xFFFF), (short)((v >> 16) & 0xFFFF));
+        }
+    }
+
+    // 둥근 알약 버튼 (Primary = 보라 채움, 아니면 흰 바탕 + 연한 테두리)
+    public class PillButton : Button
+    {
+        public bool Primary;
+        bool hover, down;
+
+        public PillButton(string text, bool primary)
+        {
+            Text = text;
+            Primary = primary;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+            Font = UI.Font(10f, true);
+            Cursor = Cursors.Hand;
+            Height = 36;
+            Width = TextRenderer.MeasureText(text, Font).Width + 34;
+            Margin = new Padding(3);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            GradientPanel.PaintBehind(this, g, Color.White);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var r = new RectangleF(1, 1, Width - 3, Height - 3);
+            Color fill, fg, border;
+            if (Primary)
+            {
+                fill = down ? Palette.AccentDark : hover ? Color.FromArgb(0x6D, 0x5D, 0xEC) : Palette.Accent;
+                fg = Color.White;
+                border = Color.Empty;
+            }
+            else
+            {
+                fill = down ? Palette.AccentSoft : hover ? Palette.Page : Color.White;
+                fg = Palette.Ink;
+                border = hover ? Palette.LineStrong : Palette.Line;
+            }
+            if (!Enabled) { fill = Palette.Page; fg = Palette.Sub; border = Palette.Line; }
+            using (var p = Icons.Round(r, r.Height / 2))
+            {
+                using (var br = new SolidBrush(fill)) g.FillPath(br, p);
+                if (Focused && ShowFocusCues) using (var pen = new Pen(Palette.LineStrong, 2f)) g.DrawPath(pen, p);
+                else if (!border.IsEmpty) using (var pen = new Pen(border)) g.DrawPath(pen, p);
+            }
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, fg,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    // 연보라→하늘 그라데이션 바탕 (반짝이 장식 포함)
+    public class GradientPanel : Panel
+    {
+        public Color A = Color.FromArgb(0xD8, 0xD2, 0xFF), B = Color.FromArgb(0xE4, 0xF0, 0xFF);
+        public bool Sparkles = true;
+
+        public GradientPanel()
+        {
+            SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e) { Draw(e.Graphics); }
+
+        // 자식 컨트롤이 자기 뒤 배경을 똑같이 그릴 때 사용
+        public static void PaintBehind(Control child, Graphics g, Color fallback)
+        {
+            var gp = child.Parent as GradientPanel;
+            if (gp == null) { g.Clear(child.Parent != null ? child.Parent.BackColor : fallback); return; }
+            var st = g.Save();
+            g.TranslateTransform(-child.Left, -child.Top);
+            gp.Draw(g);
+            g.Restore(st);
+        }
+
+        public void Draw(Graphics g)
+        {
+            var r = ClientRectangle;
+            if (r.Width <= 0 || r.Height <= 0) return;
+            using (var br = new LinearGradientBrush(r, A, B, 20f)) g.FillRectangle(br, r);
+            // 아래쪽은 흰색으로 부드럽게
+            var fade = new Rectangle(0, r.Height * 2 / 3, r.Width, r.Height - r.Height * 2 / 3 + 1);
+            using (var br = new LinearGradientBrush(fade, Color.FromArgb(0, 255, 255, 255), Color.FromArgb(150, 255, 255, 255), 90f)) g.FillRectangle(br, fade);
+            if (Sparkles && r.Width > 120)
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                Icons.Sparkle(g, r.Width - 26, 18, 5, Color.FromArgb(220, 255, 255, 255));
+                Icons.Sparkle(g, r.Width - 48, 40, 3, Color.FromArgb(180, 255, 255, 255));
+            }
+        }
+    }
+
+    // 둥근 흰 카드
+    public class CardPanel : Panel
+    {
+        public Color Fill = Color.White, Border = Palette.Line;
+        public float Radius = 14;
+
+        public CardPanel()
+        {
+            SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            GradientPanel.PaintBehind(this, g, Color.White);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var p = Icons.Round(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Radius))
+            {
+                using (var br = new SolidBrush(Fill)) g.FillPath(br, p);
+                using (var pen = new Pen(Border)) g.DrawPath(pen, p);
+            }
         }
     }
 
@@ -105,7 +278,7 @@ namespace MemoAlarm
                      ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
             SetStyle(ControlStyles.Selectable, false);
             BackColor = Color.Transparent;
-            Width = 26;
+            Size = new Size(28, 28);
             Cursor = Cursors.Hand;
             TabStop = false;
             AccessibleName = tip;
@@ -119,13 +292,13 @@ namespace MemoAlarm
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            if (hover) using (var br = new SolidBrush(Color.FromArgb(38, 0, 0, 0))) g.FillRectangle(br, 1, 3, Width - 2, Height - 6);
-            Color c = Active ? Palette.Accent : Color.FromArgb(hover ? 235 : 140, Palette.Ink);
+            if (hover) using (var br = new SolidBrush(Color.FromArgb(170, 255, 255, 255))) g.FillEllipse(br, 1, 1, Width - 3, Height - 3);
+            Color c = Active ? Palette.Accent : hover ? Palette.Ink : Color.FromArgb(0x6E, 0x70, 0x90);
             float cx = Width / 2f, cy = Height / 2f;
-            using (var pen = new Pen(c, 1.8f))
+            using (var pen = new Pen(c, 1.7f))
             using (var br = new SolidBrush(c))
             {
-                pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round;
+                pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round; pen.LineJoin = LineJoin.Round;
                 switch (Kind)
                 {
                     case "plus":
@@ -181,10 +354,11 @@ namespace MemoAlarm
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            using (var br = new SolidBrush(Color.FromArgb(70, 0, 0, 0)))
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var br = new SolidBrush(Palette.LineStrong))
                 for (int x = 0; x < 3; x++)
                     for (int y = 0; y < 3 - x; y++)
-                        e.Graphics.FillRectangle(br, Width - 6 - x * 4, Height - 6 - y * 4, 2, 2);
+                        e.Graphics.FillEllipse(br, Width - 7 - x * 4, Height - 7 - y * 4, 2.4f, 2.4f);
         }
     }
 

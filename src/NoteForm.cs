@@ -1,22 +1,24 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
 
 namespace MemoAlarm
 {
-    // 바탕화면에 붙는 메모 한 장
+    // 바탕화면에 붙는 메모 한 장: 그라데이션 머리띠 + 흰 카드 본문
     public class NoteForm : Form
     {
+        const int HeadH = 40, Radius = 14, Edge = 5;
         public readonly Memo M;
         public bool Force;
         readonly MainContext app;
-        readonly Panel head;
         readonly GripPanel wrap;
-        readonly Label info;
         readonly RichTextBox body;
+        readonly IconButton[] buttons;
         readonly IconButton bBell, bPin;
+        readonly Font pillFont = UI.Font(9f, true);
         bool ready, active;
 
         public NoteForm(Memo m, MainContext app, ToolTip tt)
@@ -26,13 +28,16 @@ namespace MemoAlarm
             Text = "메모";
             Icon = app.BigIcon;
             FormBorderStyle = FormBorderStyle.None;
+            MaximizeBox = false;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
-            MinimumSize = new Size(170, 110);
-            Padding = new Padding(3);
+            MinimumSize = new Size(190, 120);
+            Padding = new Padding(Edge, HeadH, Edge, Edge);
             KeyPreview = true;
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.ResizeRedraw, true);
 
-            var r = new Rectangle(m.X, m.Y, Math.Max(170, m.W), Math.Max(110, m.H));
+            var r = new Rectangle(m.X, m.Y, Math.Max(190, m.W), Math.Max(120, m.H));
             if (!Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(new Rectangle(r.X, r.Y, r.Width, 30))))
             {
                 var wa = Screen.PrimaryScreen.WorkingArea;
@@ -41,41 +46,30 @@ namespace MemoAlarm
             }
             Bounds = r;
 
-            head = new Panel { Dock = DockStyle.Top, Height = 30 };
-            info = new Label
-            {
-                Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true,
-                Font = new Font("맑은 고딕", 9f, FontStyle.Bold), Padding = new Padding(6, 0, 0, 0), UseMnemonic = false
-            };
-            var bClose = new IconButton("close", "숨기기 (Ctrl+W)", tt);
-            var bMenu = new IconButton("menu", "메뉴 (색상·완료·삭제)", tt);
-            bPin = new IconButton("pin", "항상 위에 고정", tt);
-            bBell = new IconButton("bell", "알람 설정", tt);
             var bNew = new IconButton("plus", "새 메모 (Ctrl+N)", tt);
-            foreach (Control b in new Control[] { bClose, bMenu, bPin, bBell, bNew }) { b.Dock = DockStyle.Right; head.Controls.Add(b); }
-            head.Controls.Add(info);
-            info.BringToFront();
+            bBell = new IconButton("bell", "알람 설정", tt);
+            bPin = new IconButton("pin", "항상 위에 고정", tt);
+            var bMenu = new IconButton("menu", "메뉴 (색상·완료·삭제)", tt);
+            var bClose = new IconButton("close", "숨기기 (Ctrl+W)", tt);
+            buttons = new[] { bNew, bBell, bPin, bMenu, bClose };
+            foreach (var b in buttons) Controls.Add(b);
 
             body = new RichTextBox
             {
                 Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, DetectUrls = true,
-                ScrollBars = RichTextBoxScrollBars.Vertical, Font = new Font("맑은 고딕", 11f), ForeColor = Palette.Ink
+                ScrollBars = RichTextBoxScrollBars.Vertical, Font = UI.Font(11f), ForeColor = Palette.Ink
             };
             body.Text = m.Text ?? "";
-            wrap = new GripPanel { Dock = DockStyle.Fill, Padding = new Padding(9, 6, 4, 14) };
+            wrap = new GripPanel { Dock = DockStyle.Fill, Padding = new Padding(10, 8, 4, 14) };
             wrap.Controls.Add(body);
-            Controls.Add(head);
             Controls.Add(wrap);
-            wrap.BringToFront();
+            Arrange();
 
-            MouseEventHandler drag = (s, e) => { if (e.Button == MouseButtons.Left) Native.DragWindow(this); };
-            head.MouseDown += drag;
-            info.MouseDown += drag;
             bNew.Click += delegate { app.NewMemo(this); };
             bBell.Click += delegate { app.EditAlarm(M, this); };
             bPin.Click += delegate { M.TopMost = !M.TopMost; Changed(false); };
             bClose.Click += delegate { app.HideMemo(M); };
-            bMenu.Click += delegate { ShowMenu(bMenu); };
+            bMenu.Click += delegate { ShowMenu(bMenu, new Point(0, bMenu.Height)); };
 
             body.TextChanged += delegate
             {
@@ -105,8 +99,8 @@ namespace MemoAlarm
             };
             LocationChanged += delegate { if (ready) { M.X = Left; M.Y = Top; app.Store.SaveSoon(); } };
             SizeChanged += delegate { if (ready) { M.W = Width; M.H = Height; app.Store.SaveSoon(); } };
-            Activated += delegate { active = true; Apply(); };
-            Deactivate += delegate { active = false; Apply(); };
+            Activated += delegate { active = true; Invalidate(); };
+            Deactivate += delegate { active = false; Invalidate(); };
             Shown += delegate { ready = true; };
             FormClosing += (s, e) =>
             {
@@ -120,15 +114,69 @@ namespace MemoAlarm
             get
             {
                 var cp = base.CreateParams;
-                cp.ClassStyle |= 0x20000;  // CS_DROPSHADOW
-                cp.ExStyle |= 0x80;        // WS_EX_TOOLWINDOW: Alt+Tab 목록에서 빼기
+                cp.ExStyle |= 0x80; // WS_EX_TOOLWINDOW: Alt+Tab 목록에서 빼기
                 return cp;
             }
         }
 
-        // 가장자리를 끌어 크기 조절
+        void Arrange()
+        {
+            int x = Width - 8;
+            for (int i = buttons.Length - 1; i >= 0; i--)
+            {
+                x -= buttons[i].Width;
+                buttons[i].Location = new Point(x, (HeadH - buttons[i].Height) / 2 + 1);
+            }
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (buttons != null) Arrange();
+            if (Width > 0 && Height > 0)
+                using (var p = Icons.Round(new RectangleF(0, 0, Width, Height), Radius)) Region = new Region(p);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Palette.Of(M.Color));
+            var head = new Rectangle(0, 0, Width, HeadH);
+            using (var br = new LinearGradientBrush(head, Palette.HeadStart(M.Color), Palette.HeadEnd(M.Color), 0f)) g.FillRectangle(br, head);
+            // 머리띠 아래를 흰색으로 살짝 풀어 주기
+            var fade = new Rectangle(0, HeadH - 12, Width, 13);
+            using (var br = new LinearGradientBrush(fade, Color.FromArgb(0, Palette.Of(M.Color)), Palette.Of(M.Color), 90f)) g.FillRectangle(br, fade);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            DateTime? due = M.Due();
+            string lab = M.AlarmLabel();
+            if (M.Done) lab = "완료" + (lab.Length > 0 ? " · " + lab : "");
+            int maxW = buttons[0].Left - 18;
+            if (lab.Length > 0 && maxW > 40)
+            {
+                int w = Math.Min(TextRenderer.MeasureText(lab, pillFont).Width + 20, maxW);
+                var r = new Rectangle(12, (HeadH - 24) / 2 + 1, w, 24);
+                bool soon = due.HasValue && (due.Value - DateTime.Now).TotalMinutes < 60;
+                if (M.Done) Icons.Pill(g, r, lab, pillFont, Color.FromArgb(200, 255, 255, 255), Palette.Sub, Color.Empty);
+                else if (soon) Icons.Pill(g, r, lab, pillFont, Palette.Accent, Color.White, Color.Empty);
+                else if (due.HasValue) Icons.Pill(g, r, lab, pillFont, Color.FromArgb(225, 255, 255, 255), Palette.AccentDark, Color.Empty);
+                else Icons.Pill(g, r, lab, pillFont, Color.FromArgb(200, 255, 255, 255), Palette.Sub, Color.Empty);
+            }
+            else Icons.Sparkle(g, 20, HeadH / 2f + 1, 6, Color.FromArgb(230, 255, 255, 255));
+            using (var pen = new Pen(active ? Palette.LineStrong : Color.FromArgb(0xD5, 0xD8, 0xEE), active ? 1.6f : 1f))
+            using (var p = Icons.Round(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Radius - 0.5f))
+                g.DrawPath(pen, p);
+        }
+
+        // 머리띠는 끌어서 옮기고, 가장자리는 끌어서 크기 조절
         protected override void WndProc(ref Message msg)
         {
+            if (msg.Msg == 0xA3) return; // 머리띠 더블클릭으로 최대화되지 않게
+            if (msg.Msg == 0xA5 && (int)msg.WParam == 2) { ShowMenu(this, PointToClient(Cursor.Position)); return; } // 머리띠 오른쪽 클릭
             base.WndProc(ref msg);
             if (msg.Msg == 0x84 && (int)msg.Result == 1)
             {
@@ -136,7 +184,7 @@ namespace MemoAlarm
                 const int g = 6;
                 if (p.X >= Width - 16 && p.Y >= Height - 16) { msg.Result = (IntPtr)17; return; }
                 bool l = p.X < g, r = p.X >= Width - g, t = p.Y < g, b = p.Y >= Height - g;
-                int hit = t && l ? 13 : t && r ? 14 : b && l ? 16 : b && r ? 17 : l ? 10 : r ? 11 : t ? 12 : b ? 15 : 1;
+                int hit = t && l ? 13 : t && r ? 14 : b && l ? 16 : b && r ? 17 : l ? 10 : r ? 11 : t ? 12 : b ? 15 : p.Y < HeadH ? 2 : 1;
                 msg.Result = (IntPtr)hit;
             }
         }
@@ -157,30 +205,25 @@ namespace MemoAlarm
         public void Apply()
         {
             Color c = Palette.Of(M.Color);
-            BackColor = Palette.Shade(M.Color, 0.78);
-            head.BackColor = Palette.Shade(M.Color, active ? 0.84 : 0.92);
+            BackColor = c;
             wrap.BackColor = c;
             body.BackColor = c;
-            body.ForeColor = M.Done ? Color.FromArgb(125, 125, 125) : Palette.Ink;
-            DateTime? due = M.Due();
-            string lab = M.AlarmLabel();
-            info.Text = M.Done ? "완료" + (lab.Length > 0 ? " · " + lab : "") : lab;
-            info.ForeColor = due.HasValue && (due.Value - DateTime.Now).TotalMinutes < 60 ? Palette.Accent : Palette.Ink;
-            bBell.Active = due.HasValue;
+            body.ForeColor = M.Done ? Palette.Sub : Palette.Ink;
+            bBell.Active = M.Due().HasValue;
             bPin.Active = M.TopMost;
-            bBell.Invalidate();
-            bPin.Invalidate();
+            foreach (var b in buttons) b.Invalidate();
             if (TopMost != M.TopMost) TopMost = M.TopMost;
+            Invalidate();
         }
 
-        void ShowMenu(Control at)
+        void ShowMenu(Control at, Point where)
         {
-            var cm = new ContextMenuStrip();
+            var cm = new ContextMenuStrip { Font = UI.Font(10f) };
             var colors = new ToolStripMenuItem("색상");
             for (int i = 0; i < Palette.Keys.Length; i++)
             {
                 string k = Palette.Keys[i];
-                var it = new ToolStripMenuItem(Palette.Names[i], Icons.Swatch(Palette.Of(k)));
+                var it = new ToolStripMenuItem(Palette.Names[i], Icons.Swatch(k));
                 it.Checked = M.Color == k;
                 it.Click += delegate { M.Color = k; app.LastColor = k; Changed(false); };
                 colors.DropDownItems.Add(it);
@@ -196,7 +239,7 @@ namespace MemoAlarm
             cm.Items.Add("메모 목록", null, delegate { app.OpenList(); });
             cm.Items.Add("숨기기", null, delegate { app.HideMemo(M); });
             cm.Items.Add("삭제…", null, delegate { app.DeleteMemos(new[] { M }, this); });
-            cm.Show(at, new Point(0, at.Height));
+            cm.Show(at, where);
         }
     }
 }

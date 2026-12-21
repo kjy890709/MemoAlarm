@@ -40,7 +40,7 @@ namespace MemoAlarm
         public readonly Store Store;
         public readonly Icon SmallIcon, BigIcon;
         public bool Exiting;
-        public string LastColor = "yellow";
+        public string LastColor = "purple";
         readonly NotifyIcon tray;
         readonly Dictionary<string, NoteForm> notes = new Dictionary<string, NoteForm>();
         readonly Dictionary<string, RingForm> rings = new Dictionary<string, RingForm>();
@@ -284,9 +284,9 @@ namespace MemoAlarm
 
         ContextMenuStrip BuildTrayMenu()
         {
-            var cm = new ContextMenuStrip();
+            var cm = new ContextMenuStrip { Font = UI.Font(10f) };
             var add = new ToolStripMenuItem("새 메모", null, delegate { NewMemo(null); }) { ShortcutKeyDisplayString = "Ctrl+Alt+M" };
-            add.Font = new Font(cm.Font, FontStyle.Bold);
+            add.Font = UI.Font(10f, true);
             var next = new ToolStripMenuItem("다음 알람 없음");
             var sound = new ToolStripMenuItem("알람 소리", null, delegate { Store.Mute = !Store.Mute; Store.SaveSoon(); });
             var auto = new ToolStripMenuItem("Windows 시작할 때 실행", null, delegate { SetAutoStart(!GetAutoStart()); });

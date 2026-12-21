@@ -143,27 +143,32 @@ namespace MemoAlarm
         }
     }
 
+    // 연보라·하늘 그라데이션, 흰 카드 느낌의 색 체계
     public static class Palette
     {
-        public static readonly string[] Keys = { "yellow", "pink", "orange", "green", "blue", "purple", "white" };
-        public static readonly string[] Names = { "노랑", "분홍", "주황", "연두", "하늘", "보라", "흰색" };
-        static readonly int[] Rgb = { 0xFFF27A, 0xFFC4D6, 0xFFD3A3, 0xD4F5BE, 0xC4E4FF, 0xDED0FF, 0xFFFFFF };
-        public static readonly Color Ink = Color.FromArgb(0x1D, 0x1D, 0x1F);
-        public static readonly Color Accent = Color.FromArgb(0xFF, 0x4A, 0x1C);
-        public static readonly Color Brand = Color.FromArgb(0xFF, 0xD4, 0x00);
+        public static readonly string[] Keys = { "purple", "blue", "green", "yellow", "pink", "orange", "white" };
+        public static readonly string[] Names = { "라벤더", "하늘", "민트", "레몬", "핑크", "피치", "화이트" };
+        // 머리띠 그라데이션 시작색, 끝색, 본문 바탕색
+        static readonly int[] HeadA = { 0xCEC6FF, 0xBCD6FF, 0xBFEBD9, 0xFFE9A6, 0xFFCDE3, 0xFFD6B8, 0xE6E8F7 };
+        static readonly int[] HeadB = { 0xDCE8FF, 0xDDEEFF, 0xDCF1FF, 0xFFF4D2, 0xE7DCFF, 0xFFE9DA, 0xF4F5FC };
+        static readonly int[] Body = { 0xFBFAFF, 0xF7FAFF, 0xF6FCF9, 0xFFFDF4, 0xFFF9FC, 0xFFFAF6, 0xFFFFFF };
 
-        public static Color Of(string k)
-        {
-            int i = Array.IndexOf(Keys, k);
-            if (i < 0) i = 0;
-            return Color.FromArgb(255, Color.FromArgb(Rgb[i]));
-        }
+        public static readonly Color Ink = C(0x2B2B3A);
+        public static readonly Color Sub = C(0x8A8CA5);
+        public static readonly Color Line = C(0xE3E5F6);
+        public static readonly Color LineStrong = C(0xB9B1FF);
+        public static readonly Color Accent = C(0x7B6CF6);
+        public static readonly Color AccentDark = C(0x5E4FE0);
+        public static readonly Color AccentSoft = C(0xEEEBFF);
+        public static readonly Color Sky = C(0xDCEBFF);
+        public static readonly Color Page = C(0xF7F8FD);
 
-        public static Color Shade(string k, double f)
-        {
-            Color c = Of(k);
-            return Color.FromArgb((int)(c.R * f), (int)(c.G * f), (int)(c.B * f));
-        }
+        static Color C(int rgb) { return Color.FromArgb(255, Color.FromArgb(rgb)); }
+        static int Idx(string k) { int i = Array.IndexOf(Keys, k); return i < 0 ? 0 : i; }
+
+        public static Color Of(string k) { return C(Body[Idx(k)]); }
+        public static Color HeadStart(string k) { return C(HeadA[Idx(k)]); }
+        public static Color HeadEnd(string k) { return C(HeadB[Idx(k)]); }
     }
 
     public class DataFile
