@@ -20,6 +20,7 @@ namespace MemoAlarm
         readonly IconButton bBell, bPin;
         readonly Font pillFont = UI.Font(9f, true);
         readonly CardFrame frame = new CardFrame();
+        bool closed;
         bool ready, active;
 
         public NoteForm(Memo m, MainContext app, ToolTip tt)
@@ -103,10 +104,16 @@ namespace MemoAlarm
             Deactivate += delegate { active = false; DrawFrame(); Invalidate(); };
             VisibleChanged += delegate
             {
+                if (frame.IsDisposed || closed) return;
                 if (Visible) { DrawFrame(); if (!frame.Visible) frame.Show(); }
                 else frame.Hide();
             };
-            FormClosed += delegate { frame.Close(); };
+            FormClosed += delegate
+            {
+                if (closed) return;
+                closed = true;
+                if (!frame.IsDisposed) frame.Close(); // 그림자 레이어도 함께 닫기 (한 번만)
+            };
             Shown += delegate { ready = true; };
             FormClosing += (s, e) =>
             {
@@ -239,6 +246,7 @@ namespace MemoAlarm
         void DrawFrame()
         {
             if (Width <= 0 || Height <= 0) return;
+            if (frame.IsDisposed) return;
             frame.Render(Bounds, Palette.HeadStart(M.Color), Palette.HeadEnd(M.Color), Palette.Of(M.Color), HeadH, active);
         }
 
