@@ -61,6 +61,8 @@ namespace MemoAlarm
                 Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, DetectUrls = true,
                 ScrollBars = RichTextBoxScrollBars.Vertical, Font = UI.Font(11f), ForeColor = Palette.Ink
             };
+            // 한글 조합 중 글자가 ㅇㅓㅂ처럼 풀려 보이는 RichTextBox 자동 글꼴 전환 끄기
+            body.LanguageOption = RichTextBoxLanguageOptions.UIFonts;
             body.Text = m.Text ?? "";
             wrap = new GripPanel { Dock = DockStyle.Fill, Padding = new Padding(10, 8, 4, 14) };
             wrap.Controls.Add(body);
