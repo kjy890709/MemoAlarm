@@ -1,0 +1,8 @@
+# 개인 메모 데이터와 백업 (올리지 않음)
+data/
+
+# 빌드 결과물 (build.ps1 로 다시 만듦)
+*.exe
+src/app.ico
+*.pdb
+*.tmp
