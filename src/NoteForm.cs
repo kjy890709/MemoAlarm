@@ -10,7 +10,7 @@ namespace MemoAlarm
     // 바탕화면에 붙는 메모 한 장: 그라데이션 머리띠 + 흰 카드 본문
     public class NoteForm : Form
     {
-        const int HeadH = 40, Radius = 14, Edge = 5;
+        const int HeadH = 40, Edge = 5;
         public readonly Memo M;
         public bool Force;
         readonly MainContext app;
@@ -19,6 +19,7 @@ namespace MemoAlarm
         readonly IconButton[] buttons;
         readonly IconButton bBell, bPin;
         readonly Font pillFont = UI.Font(9f, true);
+        readonly CardFrame frame = new CardFrame();
         bool ready, active;
 
         public NoteForm(Memo m, MainContext app, ToolTip tt)
@@ -45,6 +46,7 @@ namespace MemoAlarm
                 r.Y = wa.Top + (wa.Height - r.Height) / 2;
             }
             Bounds = r;
+            Owner = frame; // 그림자 레이어가 항상 메모 바로 뒤에 붙어 다니게
 
             var bNew = new IconButton("plus", "새 메모 (Ctrl+N)", tt);
             bBell = new IconButton("bell", "알람 설정", tt);
@@ -97,10 +99,16 @@ namespace MemoAlarm
                 if (e.Control && e.KeyCode == Keys.N) { e.SuppressKeyPress = true; app.NewMemo(this); }
                 else if (e.Control && e.KeyCode == Keys.W) { e.SuppressKeyPress = true; app.HideMemo(M); }
             };
-            LocationChanged += delegate { if (ready) { M.X = Left; M.Y = Top; app.Store.SaveSoon(); } };
-            SizeChanged += delegate { if (ready) { M.W = Width; M.H = Height; app.Store.SaveSoon(); } };
-            Activated += delegate { active = true; Invalidate(); };
-            Deactivate += delegate { active = false; Invalidate(); };
+            LocationChanged += delegate { frame.Follow(Location); if (ready) { M.X = Left; M.Y = Top; app.Store.SaveSoon(); } };
+            SizeChanged += delegate { DrawFrame(); if (ready) { M.W = Width; M.H = Height; app.Store.SaveSoon(); } };
+            Activated += delegate { active = true; DrawFrame(); Invalidate(); };
+            Deactivate += delegate { active = false; DrawFrame(); Invalidate(); };
+            VisibleChanged += delegate
+            {
+                if (Visible) { DrawFrame(); if (!frame.Visible) frame.Show(); }
+                else frame.Hide();
+            };
+            FormClosed += delegate { frame.Close(); };
             Shown += delegate { ready = true; };
             FormClosing += (s, e) =>
             {
@@ -133,8 +141,7 @@ namespace MemoAlarm
         {
             base.OnResize(e);
             if (buttons != null) Arrange();
-            if (Width > 0 && Height > 0)
-                using (var p = Icons.Round(new RectangleF(0, 0, Width, Height), Radius)) Region = new Region(p);
+
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)
@@ -142,7 +149,7 @@ namespace MemoAlarm
             var g = e.Graphics;
             g.Clear(Palette.Of(M.Color));
             var head = new Rectangle(0, 0, Width, HeadH);
-            using (var br = new LinearGradientBrush(head, Palette.HeadStart(M.Color), Palette.HeadEnd(M.Color), 0f)) g.FillRectangle(br, head);
+            using (var br = new LinearGradientBrush(new Rectangle(-CardFrame.Inset, -CardFrame.Inset, Width + CardFrame.Inset * 2, HeadH + CardFrame.Inset + 1), Palette.HeadStart(M.Color), Palette.HeadEnd(M.Color), 0f)) g.FillRectangle(br, head);
             // 머리띠 아래를 흰색으로 살짝 풀어 주기
             var fade = new Rectangle(0, HeadH - 12, Width, 13);
             using (var br = new LinearGradientBrush(fade, Color.FromArgb(0, Palette.Of(M.Color)), Palette.Of(M.Color), 90f)) g.FillRectangle(br, fade);
@@ -167,9 +174,7 @@ namespace MemoAlarm
                 else Icons.Pill(g, r, lab, pillFont, Color.FromArgb(200, 255, 255, 255), Palette.Sub, Color.Empty);
             }
             else Icons.Sparkle(g, 20, HeadH / 2f + 1, 6, Color.FromArgb(230, 255, 255, 255));
-            using (var pen = new Pen(active ? Palette.LineStrong : Color.FromArgb(0xD5, 0xD8, 0xEE), active ? 1.6f : 1f))
-            using (var p = Icons.Round(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Radius - 0.5f))
-                g.DrawPath(pen, p);
+
         }
 
         // 머리띠는 끌어서 옮기고, 가장자리는 끌어서 크기 조절
@@ -212,8 +217,16 @@ namespace MemoAlarm
             bBell.Active = M.Due().HasValue;
             bPin.Active = M.TopMost;
             foreach (var b in buttons) b.Invalidate();
+            if (frame.TopMost != M.TopMost) frame.TopMost = M.TopMost;
             if (TopMost != M.TopMost) TopMost = M.TopMost;
+            DrawFrame();
             Invalidate();
+        }
+
+        void DrawFrame()
+        {
+            if (Width <= 0 || Height <= 0) return;
+            frame.Render(Bounds, Palette.HeadStart(M.Color), Palette.HeadEnd(M.Color), Palette.Of(M.Color), HeadH, active);
         }
 
         void ShowMenu(Control at, Point where)

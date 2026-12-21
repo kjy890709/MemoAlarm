@@ -362,6 +362,114 @@ namespace MemoAlarm
         }
     }
 
+    // 메모 뒤에 깔리는 투명 레이어: 부드러운(안티앨리어싱) 둥근 모서리, 테두리, 그림자를 그림
+    // 메모 창 자체는 네모지만, 이 레이어의 둥근 카드 안쪽에 쏙 들어가서 모서리가 매끈하게 보임
+    public class CardFrame : Form
+    {
+        public const int Shadow = 14, Inset = 5, Radius = 14;
+        public const int Outer = Shadow + Inset;
+
+        [StructLayout(LayoutKind.Sequential)] struct PT { public int X, Y; }
+        [StructLayout(LayoutKind.Sequential)] struct SZ { public int W, H; }
+        [StructLayout(LayoutKind.Sequential, Pack = 1)] struct BLEND { public byte Op, Flags, Alpha, Format; }
+        [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+        [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+        [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref PT pos, ref SZ size, IntPtr src, ref PT srcPos, int key, ref BLEND blend, int flags);
+
+        public CardFrame()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            Text = "";
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                // LAYERED | TOOLWINDOW | NOACTIVATE | TRANSPARENT(클릭은 통과)
+                cp.ExStyle |= 0x80000 | 0x80 | 0x08000000 | 0x20;
+                return cp;
+            }
+        }
+
+        public void Follow(Point notePos) { Location = new Point(notePos.X - Outer, notePos.Y - Outer); }
+
+        public void Render(Rectangle note, Color headA, Color headB, Color body, int headH, bool active)
+        {
+            if (note.Width <= 0 || note.Height <= 0) return;
+            using (var bmp = DrawCard(note.Size, headA, headB, body, headH, active)) Push(bmp, new Point(note.X - Outer, note.Y - Outer));
+        }
+
+        public static Bitmap DrawCard(Size note, Color headA, Color headB, Color body, int headH, bool active)
+        {
+            int w = note.Width + Outer * 2, h = note.Height + Outer * 2;
+            var bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            {
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    g.Clear(Color.Transparent);
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    var card = new RectangleF(Shadow, Shadow, note.Width + Inset * 2, note.Height + Inset * 2);
+                    // 부드러운 보랏빛 그림자 (여러 겹을 옅게 겹침)
+                    for (int i = Shadow; i >= 1; i--)
+                    {
+                        float t = 1f - (float)i / Shadow;
+                        int a = (int)(active ? 16 * t * t : 11 * t * t);
+                        if (a <= 0) continue;
+                        var r = new RectangleF(card.X - i, card.Y - i + 4, card.Width + i * 2, card.Height + i * 2);
+                        using (var p = Icons.Round(r, Radius + i))
+                        using (var br = new SolidBrush(Color.FromArgb(a, 70, 60, 160))) g.FillPath(br, p);
+                    }
+                    using (var p = Icons.Round(card, Radius))
+                    {
+                        using (var br = new SolidBrush(body)) g.FillPath(br, p);
+                        var st = g.Save();
+                        g.SetClip(p);
+                        var head = new RectangleF(card.X, card.Y, card.Width, Inset + headH);
+                        using (var br = new LinearGradientBrush(new RectangleF(card.X, card.Y, card.Width, head.Height + 1), headA, headB, 0f)) g.FillRectangle(br, head);
+                        var fade = new RectangleF(card.X, card.Y + Inset + headH - 12, card.Width, 13);
+                        using (var br = new LinearGradientBrush(fade, Color.FromArgb(0, body), body, 90f)) g.FillRectangle(br, fade);
+                        g.Restore(st);
+                        using (var pen = new Pen(active ? Palette.LineStrong : Color.FromArgb(0xD5, 0xD8, 0xEE), active ? 1.5f : 1f))
+                        using (var bp = Icons.Round(new RectangleF(card.X + 0.5f, card.Y + 0.5f, card.Width - 1, card.Height - 1), Radius - 0.5f))
+                            g.DrawPath(pen, bp);
+                    }
+                }
+            }
+            return bmp;
+        }
+
+        void Push(Bitmap bmp, Point at)
+        {
+            IntPtr screen = GetDC(IntPtr.Zero), mem = CreateCompatibleDC(screen), hbmp = IntPtr.Zero, old = IntPtr.Zero;
+            try
+            {
+                hbmp = bmp.GetHbitmap(Color.FromArgb(0));
+                old = SelectObject(mem, hbmp);
+                var size = new SZ { W = bmp.Width, H = bmp.Height };
+                var pos = new PT { X = at.X, Y = at.Y };
+                var src = new PT();
+                var blend = new BLEND { Op = 0, Flags = 0, Alpha = 255, Format = 1 }; // AC_SRC_OVER, AC_SRC_ALPHA
+                UpdateLayeredWindow(Handle, screen, ref pos, ref size, mem, ref src, 0, ref blend, 2); // ULW_ALPHA
+            }
+            finally
+            {
+                ReleaseDC(IntPtr.Zero, screen);
+                if (hbmp != IntPtr.Zero) { SelectObject(mem, old); DeleteObject(hbmp); }
+                DeleteDC(mem);
+            }
+        }
+    }
+
     // 전역 단축키 Ctrl+Alt+M
     public class HotkeyWindow : NativeWindow, IDisposable
     {
