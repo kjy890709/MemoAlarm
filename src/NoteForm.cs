@@ -15,7 +15,7 @@ namespace MemoAlarm
         public bool Force;
         readonly MainContext app;
         readonly GripPanel wrap;
-        readonly RichTextBox body;
+        readonly TextBox body;
         readonly IconButton[] buttons;
         readonly IconButton bBell, bPin;
         readonly Font pillFont = UI.Font(9f, true);
@@ -56,14 +56,14 @@ namespace MemoAlarm
             buttons = new[] { bNew, bBell, bPin, bMenu, bClose };
             foreach (var b in buttons) Controls.Add(b);
 
-            body = new RichTextBox
+            // RichTextBox는 Pretendard 등 일부 글꼴에서 한글 조합이 풀려 보여서 표준 입력칸 사용
+            body = new TextBox
             {
-                Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, DetectUrls = true,
-                ScrollBars = RichTextBoxScrollBars.Vertical, Font = UI.Font(11f), ForeColor = Palette.Ink
+                Multiline = true, AcceptsReturn = true, AcceptsTab = true, WordWrap = true,
+                Dock = DockStyle.Fill, BorderStyle = BorderStyle.None,
+                ScrollBars = ScrollBars.Vertical, Font = UI.Font(11f), ForeColor = Palette.Ink
             };
-            // 한글 조합 중 글자가 ㅇㅓㅂ처럼 풀려 보이는 RichTextBox 자동 글꼴 전환 끄기
-            body.LanguageOption = RichTextBoxLanguageOptions.UIFonts;
-            body.Text = m.Text ?? "";
+            body.Text = (m.Text ?? "").Replace("\r\n", "\n").Replace("\n", "\r\n");
             wrap = new GripPanel { Dock = DockStyle.Fill, Padding = new Padding(10, 8, 4, 14) };
             wrap.Controls.Add(body);
             Controls.Add(wrap);
@@ -78,23 +78,19 @@ namespace MemoAlarm
             body.TextChanged += delegate
             {
                 if (!ready) return;
-                M.Text = body.Text;
+                M.Text = body.Text.Replace("\r\n", "\n");
                 Changed(true);
             };
-            body.LinkClicked += (s, e) =>
+            // http/https 주소를 클릭하면 브라우저로 열기 (글자를 고르는 중이면 무시)
+            body.MouseUp += (s, e) =>
             {
-                string u = e.LinkText ?? "";
-                if (u.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || u.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-                    try { Process.Start(u); } catch { }
+                if (e.Button != MouseButtons.Left || body.SelectionLength > 0) return;
+                string u = LinkAt(body.Text, body.GetCharIndexFromPosition(e.Location));
+                if (u != null) try { Process.Start(u); } catch { }
             };
-            // 붙여넣기는 서식 없이 글자만
             body.KeyDown += (s, e) =>
             {
-                if ((e.Control && e.KeyCode == Keys.V) || (e.Shift && e.KeyCode == Keys.Insert))
-                {
-                    e.SuppressKeyPress = true;
-                    if (Clipboard.ContainsText()) body.SelectedText = Clipboard.GetText();
-                }
+                if (e.Control && e.KeyCode == Keys.A) { e.SuppressKeyPress = true; body.SelectAll(); }
             };
             KeyDown += (s, e) =>
             {
@@ -200,6 +196,21 @@ namespace MemoAlarm
         {
             body.Focus();
             body.SelectionStart = body.TextLength;
+        }
+
+        static string LinkAt(string s, int i)
+        {
+            if (string.IsNullOrEmpty(s) || i < 0 || i >= s.Length || char.IsWhiteSpace(s[i])) return null;
+            int a = i, b = i;
+            while (a > 0 && !char.IsWhiteSpace(s[a - 1])) a--;
+            while (b < s.Length && !char.IsWhiteSpace(s[b])) b++;
+            string w = s.Substring(a, b - a).TrimEnd('.', ',', ')', ']', '>', '"', '\'');
+            int p = w.IndexOf("http", StringComparison.OrdinalIgnoreCase);
+            if (p < 0) return null;
+            w = w.Substring(p);
+            if (!(w.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || w.StartsWith("https://", StringComparison.OrdinalIgnoreCase))) return null;
+            if (i < a + p || i >= a + p + w.Length) return null;
+            return w.Length > 8 ? w : null;
         }
 
         void Changed(bool text)
